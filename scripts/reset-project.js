@@ -45,6 +45,28 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
+// Helper function to copy directory recursively
+const copyDirectory = async (src, dest) => {
+  try {
+    await fs.promises.mkdir(dest, { recursive: true });
+    const entries = await fs.promises.readdir(src, { withFileTypes: true });
+    
+    for (const entry of entries) {
+      const srcPath = path.join(src, entry.name);
+      const destPath = path.join(dest, entry.name);
+      
+      if (entry.isDirectory()) {
+        await copyDirectory(srcPath, destPath);
+      } else {
+        await fs.promises.copyFile(srcPath, destPath);
+      }
+    }
+  } catch (error) {
+    console.error(`Error copying directory ${src}: ${error.message}`);
+    throw error;
+  }
+};
+
 const moveDirectories = async (userInput) => {
   try {
     if (userInput === "y") {
@@ -59,11 +81,30 @@ const moveDirectories = async (userInput) => {
       if (fs.existsSync(oldDirPath)) {
         if (userInput === "y") {
           const newDirPath = path.join(root, exampleDir, dir);
-          await fs.promises.rename(oldDirPath, newDirPath);
-          console.log(`➡️ /${dir} moved to /${exampleDir}/${dir}.`);
+          try {
+            // Try rename first (faster)
+            await fs.promises.rename(oldDirPath, newDirPath);
+            console.log(`➡️ /${dir} moved to /${exampleDir}/${dir}.`);
+          } catch (renameError) {
+            // If rename fails, try copy then delete
+            console.log(`⚠️  Rename failed for /${dir}, trying copy operation...`);
+            try {
+              await copyDirectory(oldDirPath, newDirPath);
+              await fs.promises.rm(oldDirPath, { recursive: true, force: true });
+              console.log(`➡️ /${dir} copied to /${exampleDir}/${dir} and original deleted.`);
+            } catch (copyError) {
+              console.error(`❌ Failed to copy /${dir}: ${copyError.message}`);
+              console.log(`⚠️  Skipping /${dir} - you may need to manually handle this directory.`);
+            }
+          }
         } else {
-          await fs.promises.rm(oldDirPath, { recursive: true, force: true });
-          console.log(`❌ /${dir} deleted.`);
+          try {
+            await fs.promises.rm(oldDirPath, { recursive: true, force: true });
+            console.log(`❌ /${dir} deleted.`);
+          } catch (deleteError) {
+            console.error(`❌ Failed to delete /${dir}: ${deleteError.message}`);
+            console.log(`⚠️  Skipping /${dir} - you may need to manually delete this directory.`);
+          }
         }
       } else {
         console.log(`➡️ /${dir} does not exist, skipping.`);
@@ -95,6 +136,11 @@ const moveDirectories = async (userInput) => {
     );
   } catch (error) {
     console.error(`❌ Error during script execution: ${error.message}`);
+    console.log("\n💡 If you're still having issues, try:");
+    console.log("1. Close any editors or terminals that might be using these files");
+    console.log("2. Check if OneDrive is syncing these files");
+    console.log("3. Run the script as Administrator");
+    console.log("4. Manually delete/move the directories and run the script again");
   }
 };
 
